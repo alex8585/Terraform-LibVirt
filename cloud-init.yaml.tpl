@@ -1,9 +1,13 @@
 #cloud-config
+hostname: ${hostname}
+fqdn: ${hostname}.local
+
 users:
   - name: alex
     sudo: ALL=(ALL) NOPASSWD:ALL
     groups: users, admin
     shell: /bin/bash
     lock_passwd: false
-    passwd: "$6$idf2atR1wOGrbt1M$LWSVtGdBEe6acqdEuWUWnTIkcmMHG172dtXoWphUJMig4Ro.rxxHufP9B/gnFt5S8fwcLxFiZBN7vJfLdz7/3/"
+    passwd: "${password_hash}"
 ssh_pwauth: true
+

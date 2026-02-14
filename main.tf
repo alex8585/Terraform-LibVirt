@@ -11,44 +11,56 @@ provider "libvirt" {
   uri = "qemu:///system"
 }
 
-# Базовый образ - НЕ ТРОГАТЬ при destroy
+# Базовый образ (один для всех VM)
 resource "libvirt_volume" "ubuntu_image" {
   name   = "ubuntu24-base.qcow2"
   source = "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"
   format = "qcow2"
-  
+
   lifecycle {
     prevent_destroy = true
     ignore_changes  = [source]
   }
 }
 
-# Overlay диск - создается поверх базового образа
+# Создаем диск для каждой VM
 resource "libvirt_volume" "ubuntu_disk" {
-  name           = "ubuntu24-disk.qcow2"
-  base_volume_id = libvirt_volume.ubuntu_image.id  # ← ВАЖНО! Создает overlay
+  for_each = var.vms
+
+  name           = "${each.value.hostname}-disk.qcow2"
+  base_volume_id = libvirt_volume.ubuntu_image.id
   size           = 20 * 1024 * 1024 * 1024
 }
 
-# Читаем cloud-init из файла
+# Cloud-init для каждой VM
 resource "libvirt_cloudinit_disk" "cloudinit" {
-  name      = "cloudinit.iso"
-  user_data = file("cloud-init.yaml")
-  network_config = file("network-config.yaml")
+  for_each = var.vms
+
+  name = "${each.value.hostname}-cloudinit.iso"
+
+  user_data = templatefile("${path.module}/cloud-init.yaml.tpl", {
+    hostname      = each.value.hostname
+    password_hash = var.password_hash
+  })
+
+  network_config = templatefile("${path.module}/network-config.yaml.tpl", {
+    ip_address = each.value.ip
+  })
 }
 
+# Создаем VM для каждой записи
+resource "libvirt_domain" "vm" {
+  for_each = var.vms
 
-# Создаем VM
-resource "libvirt_domain" "ubuntu_vm" {
-  name   = "ubuntu-vm"
-  memory = 2048
-  vcpu   = 2
+  name   = each.value.hostname
+  memory = each.value.memory
+  vcpu   = each.value.vcpu
 
   disk {
-    volume_id = libvirt_volume.ubuntu_disk.id
+    volume_id = libvirt_volume.ubuntu_disk[each.key].id
   }
 
-  cloudinit = libvirt_cloudinit_disk.cloudinit.id
+  cloudinit = libvirt_cloudinit_disk.cloudinit[each.key].id
 
   network_interface {
     network_name = "default"
@@ -61,6 +73,17 @@ resource "libvirt_domain" "ubuntu_vm" {
 
   graphics {
     type = "spice"
+  }
+}
+
+# Вывод информации о всех VM
+output "vm_info" {
+  value = {
+    for k, v in var.vms : k => {
+      hostname = v.hostname
+      ip       = v.ip
+      status   = "created"
+    }
   }
 }
 
